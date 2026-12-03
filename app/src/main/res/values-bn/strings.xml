@@ -1,0 +1,81 @@
+<resources>
+    <string name="app_name">ZipBuilder</string>
+
+    <!-- Navigation -->
+    <string name="nav_build">বিল্ড</string>
+    <string name="nav_files">ফাইলস</string>
+    <string name="nav_keys">কিস্টোর</string>
+
+    <!-- Header & Status -->
+    <string name="app_subtitle">ZIP থেকে APK বিল্ডার ও সাইনার</string>
+    <string name="lang_toggle_cd">ভাষা পরিবর্তন করুন</string>
+
+    <!-- Build Screen -->
+    <string name="build_hero_title">ZIP ফাইল থেকে APK তৈরি করুন</string>
+    <string name="build_hero_subtitle">আর্কাইভ যাচাই, রিসোর্স অ্যালাইন এবং ডিভাইসেই RSA-2048 v1/v2 সাইন করুন।</string>
+    <string name="btn_pick_zip">ডিভাইস থেকে ZIP নিন</string>
+    <string name="btn_pick_workspace">ফাইল ম্যানেজার থেকে নিন</string>
+    <string name="btn_build_apk">APK তৈরি ও সাইন করুন</string>
+    <string name="btn_building">APK তৈরি হচ্ছে…</string>
+    <string name="btn_export_apk">APK সেভ করুন</string>
+    <string name="btn_share_apk">শেয়ার করুন</string>
+    <string name="btn_view_in_files">ফাইলে দেখুন</string>
+    <string name="btn_clear_selection">মুছুন</string>
+    <string name="label_source_archive">সোর্স আর্কাইভ</string>
+    <string name="label_output_config">আউটপুট সেটিংস</string>
+    <string name="label_output_filename">আউটপুট APK ফাইলের নাম</string>
+    <string name="label_package_name">প্যাকেজ আইডি</string>
+    <string name="label_app_label">অ্যাপের নাম</string>
+    <string name="label_version_name">ভার্সন নাম</string>
+    <string name="label_signing_profile">সাইনিং কী</string>
+    <string name="label_opt_zipalign">৪-বাইট এন্ট্রি অ্যালাইনমেন্ট</string>
+    <string name="label_opt_zipalign_desc">রিসোর্স ও নেটিভ লাইব্রেরি ৪-বাইট বাউন্ডারিতে অ্যালাইন করুন</string>
+    <string name="label_opt_v1_sign">APK সিগনেচার v1 (JAR)</string>
+    <string name="label_opt_v1_sign_desc">MANIFEST.MF, CERT.SF ও PKCS#7 CERT.RSA তৈরি করুন</string>
+    <string name="label_opt_v2_sign">APK সিগনেচার v2 (ব্লক)</string>
+    <string name="label_opt_v2_sign_desc">Android 7+ ভেরিফিকেশনের জন্য APK Sig Block 42 যুক্ত করুন</string>
+    <string name="label_opt_strip_meta">পুরনো META-INF সরান</string>
+    <string name="label_opt_strip_meta_desc">পুনরায় সাইন করার আগে পুরনো সিগনেচার মুছে ফেলুন</string>
+    <string name="label_build_log">বিল্ড পাইপলাইন লগ</string>
+    <string name="label_build_success">APK তৈরি ও সাইন সম্পন্ন</string>
+    <string name="label_no_zip_title">কোনো ZIP নির্বাচিত নয়</string>
+    <string name="label_no_zip_desc">আপনার ডিভাইস থেকে .zip ফাইল ইমপোর্ট করুন অথবা ফাইলস ট্যাব থেকে নির্বাচন করুন।</string>
+
+    <!-- File Manager -->
+    <string name="files_title">ওয়ার্কস্পেস ফাইল ম্যানেজার</string>
+    <string name="files_search_hint">ফাইল ও ফোল্ডার খুঁজুন…</string>
+    <string name="btn_import_files">ইমপোর্ট</string>
+    <string name="btn_new_folder">নতুন ফোল্ডার</string>
+    <string name="btn_create_zip">ZIP বানান</string>
+    <string name="btn_sample_zip">নমুনা ZIP</string>
+    <string name="files_empty_title">ফোল্ডারটি খালি</string>
+    <string name="files_empty_desc">ডিভাইস থেকে .zip বা ফাইল ইমপোর্ট করুন, নতুন ফোল্ডার তৈরি করুন অথবা নমুনা আর্কাইভ দেখুন।</string>
+    <string name="action_build_from_zip">APK বানান</string>
+    <string name="action_extract_zip">আনজিপ করুন</string>
+    <string name="action_inspect_zip">ভেতরের ফাইল দেখুন</string>
+    <string name="action_preview_file">প্রিভিউ</string>
+    <string name="action_rename">নাম বদলান</string>
+    <string name="action_export">সেভ করুন…</string>
+    <string name="action_share">শেয়ার করুন</string>
+    <string name="action_delete">ডিলিট</string>
+    <string name="action_details">বিস্তারিত</string>
+
+    <!-- Keystore -->
+    <string name="keys_title">সাইনিং কিস্টোর</string>
+    <string name="keys_subtitle">APK v1 ও v2 সাইনিংয়ের জন্য ডিভাইসে সংরক্ষিত RSA-2048 X.509 সার্টিফিকেট।</string>
+    <string name="btn_create_key">নতুন সাইনিং কী</string>
+    <string name="label_active_key">সক্রিয়</string>
+    <string name="label_set_active">ব্যবহার করুন</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_cancel">বাতিল</string>
+    <string name="dialog_confirm">নিশ্চিত করুন</string>
+    <string name="dialog_create">তৈরি করুন</string>
+    <string name="dialog_save">সেভ করুন</string>
+    <string name="dialog_close">বন্ধ করুন</string>
+    <string name="dialog_delete_title">ফাইলটি ডিলিট করবেন?</string>
+    <string name="dialog_new_folder_title">নতুন ফোল্ডার তৈরি</string>
+    <string name="dialog_rename_title">নাম পরিবর্তন</string>
+    <string name="dialog_create_zip_title">ZIP আর্কাইভ তৈরি</string>
+    <string name="dialog_new_key_title">নতুন RSA-2048 সাইনিং কী</string>
+</resources>

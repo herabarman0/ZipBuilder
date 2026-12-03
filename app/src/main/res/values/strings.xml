@@ -1,0 +1,81 @@
+<resources>
+    <string name="app_name">ZipBuilder</string>
+
+    <!-- Navigation -->
+    <string name="nav_build">Build</string>
+    <string name="nav_files">Files</string>
+    <string name="nav_keys">Keystore</string>
+
+    <!-- Header & Status -->
+    <string name="app_subtitle">ZIP to APK Packager &amp; Signer</string>
+    <string name="lang_toggle_cd">Switch language</string>
+
+    <!-- Build Screen -->
+    <string name="build_hero_title">Package ZIP into Signed APK</string>
+    <string name="build_hero_subtitle">Inspect archives, align resources, and sign with RSA-2048 v1/v2 schemes on-device.</string>
+    <string name="btn_pick_zip">Pick ZIP from Device</string>
+    <string name="btn_pick_workspace">Choose from Files</string>
+    <string name="btn_build_apk">Build &amp; Sign APK</string>
+    <string name="btn_building">Building APK…</string>
+    <string name="btn_export_apk">Save APK</string>
+    <string name="btn_share_apk">Share APK</string>
+    <string name="btn_view_in_files">Open in Files</string>
+    <string name="btn_clear_selection">Clear</string>
+    <string name="label_source_archive">Source Archive</string>
+    <string name="label_output_config">Output Configuration</string>
+    <string name="label_output_filename">Output APK Filename</string>
+    <string name="label_package_name">Package ID</string>
+    <string name="label_app_label">App Name</string>
+    <string name="label_version_name">Version Name</string>
+    <string name="label_signing_profile">Signing Key</string>
+    <string name="label_opt_zipalign">4-Byte Entry Alignment</string>
+    <string name="label_opt_zipalign_desc">Store resources &amp; native libs uncompressed on 4-byte boundaries</string>
+    <string name="label_opt_v1_sign">APK Signature v1 (JAR)</string>
+    <string name="label_opt_v1_sign_desc">Generate MANIFEST.MF, CERT.SF &amp; PKCS#7 CERT.RSA</string>
+    <string name="label_opt_v2_sign">APK Signature v2 (Block)</string>
+    <string name="label_opt_v2_sign_desc">Embed APK Signing Block 42 for Android 7+ verification</string>
+    <string name="label_opt_strip_meta">Strip Old META-INF</string>
+    <string name="label_opt_strip_meta_desc">Remove stale signatures before re-signing</string>
+    <string name="label_build_log">Build Pipeline Log</string>
+    <string name="label_build_success">APK Built &amp; Signed</string>
+    <string name="label_no_zip_title">No ZIP Selected</string>
+    <string name="label_no_zip_desc">Import a .zip archive from your device or select one from the Workspace Files tab.</string>
+
+    <!-- File Manager -->
+    <string name="files_title">Workspace Files</string>
+    <string name="files_search_hint">Search files &amp; folders…</string>
+    <string name="btn_import_files">Import</string>
+    <string name="btn_new_folder">New Folder</string>
+    <string name="btn_create_zip">Zip Selected</string>
+    <string name="btn_sample_zip">Sample ZIP</string>
+    <string name="files_empty_title">Workspace Folder is Empty</string>
+    <string name="files_empty_desc">Import .zip files or documents, create folders, or generate a starter archive to explore.</string>
+    <string name="action_build_from_zip">Build APK</string>
+    <string name="action_extract_zip">Extract Here</string>
+    <string name="action_inspect_zip">Inspect Entries</string>
+    <string name="action_preview_file">Preview</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_export">Save As…</string>
+    <string name="action_share">Share</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_details">Details</string>
+
+    <!-- Keystore -->
+    <string name="keys_title">Signing Keystores</string>
+    <string name="keys_subtitle">RSA-2048 X.509 certificates stored privately on-device for APK v1 &amp; v2 signing.</string>
+    <string name="btn_create_key">New Signing Key</string>
+    <string name="label_active_key">Active</string>
+    <string name="label_set_active">Use Key</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_confirm">Confirm</string>
+    <string name="dialog_create">Create</string>
+    <string name="dialog_save">Save</string>
+    <string name="dialog_close">Close</string>
+    <string name="dialog_delete_title">Delete Item?</string>
+    <string name="dialog_new_folder_title">Create New Folder</string>
+    <string name="dialog_rename_title">Rename Item</string>
+    <string name="dialog_create_zip_title">Create ZIP Archive</string>
+    <string name="dialog_new_key_title">Generate RSA-2048 Signing Key</string>
+</resources>

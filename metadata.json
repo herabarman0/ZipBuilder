@@ -1,0 +1,6 @@
+{
+  "name": "ZipBuilder",
+  "description": "Build and cryptographically sign Android APKs from ZIP archives with an integrated workspace file manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
