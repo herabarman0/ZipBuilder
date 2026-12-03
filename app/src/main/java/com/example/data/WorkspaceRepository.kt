@@ -15,9 +15,21 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-class WorkspaceRepository(private val context: Context) {
+class WorkspaceRepository private constructor(
+    private val context: Context?,
+    val workspaceRoot: File
+) {
 
-    val workspaceRoot: File = File(context.filesDir, "workspace").apply { mkdirs() }
+    constructor(context: Context) : this(
+        context = context,
+        workspaceRoot = File(context.filesDir, "workspace").apply { mkdirs() }
+    )
+
+    internal constructor(customWorkspaceRoot: File) : this(
+        context = null,
+        workspaceRoot = customWorkspaceRoot.apply { mkdirs() }
+    )
+
     val importsDir: File = File(workspaceRoot, "Imports").apply { mkdirs() }
     val buildsDir: File = File(workspaceRoot, "Builds").apply { mkdirs() }
     val extractedDir: File = File(workspaceRoot, "Extracted").apply { mkdirs() }
@@ -67,7 +79,8 @@ class WorkspaceRepository(private val context: Context) {
         val safeTarget = sanitizeInsideWorkspace(targetDir).apply { mkdirs() }
         val displayName = resolveDisplayName(uri) ?: "imported_${System.currentTimeMillis()}.zip"
         val uniqueFile = resolveUniqueFile(safeTarget, displayName)
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        val resolver = requireNotNull(context) { "Android Context required for URI import" }.contentResolver
+        resolver.openInputStream(uri)?.use { input ->
             BufferedOutputStream(FileOutputStream(uniqueFile)).use { output ->
                 input.copyTo(output)
             }
@@ -76,7 +89,8 @@ class WorkspaceRepository(private val context: Context) {
     }
 
     fun exportToUri(sourceFile: File, targetUri: Uri) {
-        context.contentResolver.openOutputStream(targetUri)?.use { output ->
+        val resolver = requireNotNull(context) { "Android Context required for URI export" }.contentResolver
+        resolver.openOutputStream(targetUri)?.use { output ->
             BufferedInputStream(FileInputStream(sourceFile)).use { input ->
                 input.copyTo(output)
             }
@@ -318,7 +332,7 @@ class WorkspaceRepository(private val context: Context) {
     }
 
     private fun resolveDisplayName(uri: Uri): String? {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        context?.contentResolver?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0) return cursor.getString(idx)

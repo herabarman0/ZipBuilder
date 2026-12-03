@@ -24,11 +24,23 @@ data class LoadedSigningIdentity(
     val certificate: X509Certificate
 )
 
-class KeystoreManager(context: Context) {
+class KeystoreManager private constructor(
+    private val keystoreDir: File,
+    private val prefs: android.content.SharedPreferences?
+) {
 
-    private val keystoreDir = File(context.filesDir, "keystores").apply { mkdirs() }
+    constructor(context: Context) : this(
+        keystoreDir = File(context.filesDir, "keystores").apply { mkdirs() },
+        prefs = context.getSharedPreferences("zipbuilder_keystore_prefs", Context.MODE_PRIVATE)
+    )
+
+    internal constructor(customKeystoreDir: File) : this(
+        keystoreDir = customKeystoreDir.apply { mkdirs() },
+        prefs = null
+    )
+
     private val keystoreFile = File(keystoreDir, "zipbuilder_keys.p12")
-    private val prefs = context.getSharedPreferences("zipbuilder_keystore_prefs", Context.MODE_PRIVATE)
+    private val activeAliasFallbackFile = File(keystoreDir, "active_alias.txt")
     private val storePassword = charArrayOf('z', 'i', 'p', 'b', 'u', 'i', 'l', 'd', 'e', 'r', '_', 'p', '1', '2')
 
     companion object {
@@ -53,8 +65,12 @@ class KeystoreManager(context: Context) {
                 validityYears = 25
             )
         }
-        if (prefs.getString(PREF_ACTIVE_ALIAS, null) == null) {
-            prefs.edit().putString(PREF_ACTIVE_ALIAS, DEFAULT_ALIAS).apply()
+        if (prefs != null) {
+            if (prefs.getString(PREF_ACTIVE_ALIAS, null) == null) {
+                prefs.edit().putString(PREF_ACTIVE_ALIAS, DEFAULT_ALIAS).apply()
+            }
+        } else if (!activeAliasFallbackFile.exists()) {
+            activeAliasFallbackFile.writeText(DEFAULT_ALIAS)
         }
     }
 
@@ -87,11 +103,22 @@ class KeystoreManager(context: Context) {
     }
 
     fun getActiveAlias(): String {
-        return prefs.getString(PREF_ACTIVE_ALIAS, DEFAULT_ALIAS) ?: DEFAULT_ALIAS
+        if (prefs != null) {
+            return prefs.getString(PREF_ACTIVE_ALIAS, DEFAULT_ALIAS) ?: DEFAULT_ALIAS
+        }
+        return if (activeAliasFallbackFile.exists()) {
+            activeAliasFallbackFile.readText().trim().ifBlank { DEFAULT_ALIAS }
+        } else {
+            DEFAULT_ALIAS
+        }
     }
 
     fun setActiveAlias(alias: String) {
-        prefs.edit().putString(PREF_ACTIVE_ALIAS, alias).apply()
+        if (prefs != null) {
+            prefs.edit().putString(PREF_ACTIVE_ALIAS, alias).apply()
+        } else {
+            activeAliasFallbackFile.writeText(alias)
+        }
     }
 
     @Synchronized

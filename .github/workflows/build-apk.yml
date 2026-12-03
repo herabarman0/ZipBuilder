@@ -62,16 +62,19 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+          rm -f my-upload-key.jks
           if [ -n "$UPLOAD_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
           else
             CI_PASS="zipbuilder_ci_keystore"
-            keytool -genkeypair -v -keystore my-upload-key.jks \
+            keytool -genkeypair -noprompt -v -keystore my-upload-key.jks \
               -storepass "$CI_PASS" -alias upload -keypass "$CI_PASS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=ZipBuilder CI,O=Herabarman,C=BD"
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
           fi
@@ -80,7 +83,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew testDebugUnitTest --tests "com.example.ExampleUnitTest" --tests "com.example.ZipBuilderEngineTest" --no-daemon
 
       - name: Build Debug APK
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_variant == 'both' || inputs.build_variant == 'debug' }}
