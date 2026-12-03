@@ -21,6 +21,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,20 +94,27 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                workspaceRepo.ensureBaseFolders()
-                keystoreManager.ensureDefaultKeyExists()
+            try {
+                withContext(Dispatchers.IO) {
+                    workspaceRepo.ensureBaseFolders()
+                    keystoreManager.ensureDefaultKeyExists()
+                }
+                val keys = withContext(Dispatchers.IO) { keystoreManager.listSigningKeys() }
+                val activeAlias = keys.firstOrNull { it.isDefault }?.alias ?: KeystoreManager.DEFAULT_ALIAS
+                _uiState.update {
+                    it.copy(
+                        currentDirectory = workspaceRepo.workspaceRoot,
+                        signingKeys = keys,
+                        buildConfig = it.buildConfig.copy(signingAlias = activeAlias)
+                    )
+                }
+                refreshFiles()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update {
+                    it.copy(statusMessage = "Initialization warning: ${t.message ?: t.javaClass.simpleName}")
+                }
             }
-            val keys = withContext(Dispatchers.IO) { keystoreManager.listSigningKeys() }
-            val activeAlias = keys.firstOrNull { it.isDefault }?.alias ?: KeystoreManager.DEFAULT_ALIAS
-            _uiState.update {
-                it.copy(
-                    currentDirectory = workspaceRepo.workspaceRoot,
-                    signingKeys = keys,
-                    buildConfig = it.buildConfig.copy(signingAlias = activeAlias)
-                )
-            }
-            refreshFiles()
         }
     }
 
@@ -134,11 +142,12 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 loadZipForBuild(importedFile)
                 refreshFiles()
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 _uiState.update {
                     it.copy(
                         isInspecting = false,
-                        buildError = e.message ?: "Failed to read ZIP file"
+                        buildError = t.message ?: t.javaClass.simpleName
                     )
                 }
             }
@@ -183,11 +192,12 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                         )
                     )
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 _uiState.update {
                     it.copy(
                         isInspecting = false,
-                        buildError = "Could not inspect archive: ${e.message}"
+                        buildError = "Could not inspect archive: ${t.message ?: t.javaClass.simpleName}"
                     )
                 }
             }
@@ -217,8 +227,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                         )
                     }
                 }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Could not load icon: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Could not load icon: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -291,12 +302,14 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 refreshFiles()
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                val msg = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
                 _uiState.update {
                     it.copy(
                         buildStage = BuildStage.FAILED,
-                        buildError = e.message ?: "Build failed",
-                        buildLogs = it.buildLogs + logLine("ERROR: ${e.message}", isError = true)
+                        buildError = msg,
+                        buildLogs = it.buildLogs + logLine("ERROR (${t.javaClass.simpleName}): $msg", isError = true)
                     )
                 }
             }
@@ -396,8 +409,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshFiles()
                 _uiState.update { it.copy(statusMessage = "Imported $count file(s)") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Import failed: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Import failed: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -409,8 +423,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                     workspaceRepo.exportToUri(sourceFile, targetUri)
                 }
                 _uiState.update { it.copy(statusMessage = "Saved ${sourceFile.name}") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Export failed: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Export failed: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -422,8 +437,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                 withContext(Dispatchers.IO) { workspaceRepo.createFolder(dir, name) }
                 refreshFiles()
                 _uiState.update { it.copy(statusMessage = "Folder created") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = e.message ?: "Could not create folder") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = t.message ?: "Could not create folder") }
             }
         }
     }
@@ -434,8 +450,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                 withContext(Dispatchers.IO) { workspaceRepo.renameItem(item.file, newName) }
                 refreshFiles()
                 _uiState.update { it.copy(statusMessage = "Renamed to $newName") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = e.message ?: "Rename failed") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = t.message ?: "Rename failed") }
             }
         }
     }
@@ -476,8 +493,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 refreshFiles()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Extract failed: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Extract failed: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -494,8 +512,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                 clearFileSelection()
                 refreshFiles()
                 _uiState.update { it.copy(statusMessage = "Created ${created.name}") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "ZIP creation failed: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "ZIP creation failed: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -511,8 +530,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 refreshFiles()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Error: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Error: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -535,8 +555,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val inspection = withContext(Dispatchers.IO) { apkBuilder.inspectArchive(item.file) }
                 _uiState.update { it.copy(archiveModalInspection = inspection) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Cannot inspect archive: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Cannot inspect archive: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }
@@ -601,8 +622,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                         statusMessage = "Generated RSA-2048 key '${info.alias}'"
                     )
                 }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(statusMessage = "Key generation failed: ${e.message}") }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _uiState.update { it.copy(statusMessage = "Key generation failed: ${t.message ?: t.javaClass.simpleName}") }
             }
         }
     }

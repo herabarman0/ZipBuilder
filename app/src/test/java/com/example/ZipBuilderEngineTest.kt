@@ -167,6 +167,99 @@ class ZipBuilderEngineTest {
         }
     }
 
+    @Test
+    fun `package web html zip into signed aligned installable apk`() {
+        val tempRoot = Files.createTempDirectory("zipbuilder_web_test_").toFile()
+        try {
+            val repo = WorkspaceRepository(File(tempRoot, "workspace"))
+            val keystoreManager = KeystoreManager(File(tempRoot, "keystores"))
+            val builder = ZipApkBuilder(keystoreManager, File(tempRoot, "cache"), ::loadAsset)
+
+            val webZip = File(repo.importsDir, "MiniWebApp.zip")
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(webZip))).use { zos ->
+                zos.putNextEntry(ZipEntry("index.html"))
+                zos.write("<!doctype html><html><body><h1>Hi</h1></body></html>".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("app.js"))
+                zos.write("console.log('ready');".toByteArray())
+                zos.closeEntry()
+            }
+
+            val inspection = builder.inspectArchive(webZip)
+            assertEquals(ArchiveType.WEB_APP_ARCHIVE, inspection.archiveType)
+
+            val result = builder.buildApk(
+                inspection = inspection,
+                options = BuildConfigOptions(
+                    outputFileName = "mini_web.apk",
+                    packageName = "com.herabarman.miniweb",
+                    appLabel = "MiniWeb",
+                    zipAlign = true,
+                    signV1 = true,
+                    signV2 = true
+                ),
+                outputDir = repo.buildsDir
+            ) { _, _ -> }
+
+            assertTrue(result.apkFile.exists())
+            verifyWithAndroidSdkTools(
+                apkFile = result.apkFile,
+                expectedPackage = "com.herabarman.miniweb",
+                expectedLaunchActivity = "com.zipbuilder.shell.MainActivity"
+            )
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `broken java source reports clean compilation error instead of crashing`() {
+        val tempRoot = Files.createTempDirectory("zipbuilder_badjava_").toFile()
+        try {
+            val repo = WorkspaceRepository(File(tempRoot, "workspace"))
+            val keystoreManager = KeystoreManager(File(tempRoot, "keystores"))
+            val builder = ZipApkBuilder(keystoreManager, File(tempRoot, "cache"), ::loadAsset)
+
+            val badZip = File(repo.importsDir, "BrokenJava.zip")
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(badZip))).use { zos ->
+                val badJava = """
+                    package com.herabarman.broken;
+                    import android.app.Activity;
+                    public class MainActivity extends Activity {
+                        broken_syntax_here(
+                    }
+                """.trimIndent()
+                zos.putNextEntry(ZipEntry("src/com/herabarman/broken/MainActivity.java"))
+                zos.write(badJava.toByteArray())
+                zos.closeEntry()
+            }
+
+            val inspection = builder.inspectArchive(badZip)
+            var thrown: Throwable? = null
+            try {
+                builder.buildApk(
+                    inspection = inspection,
+                    options = BuildConfigOptions(
+                        outputFileName = "broken.apk",
+                        packageName = "com.herabarman.broken",
+                        appLabel = "Broken"
+                    ),
+                    outputDir = repo.buildsDir
+                ) { _, _ -> }
+            } catch (t: Throwable) {
+                thrown = t
+            }
+            assertNotNull(thrown)
+            assertTrue("Expected IllegalStateException, got $thrown", thrown is IllegalStateException)
+            assertTrue(
+                "Expected compilation failure message, got: ${thrown?.message}",
+                thrown?.message?.contains("Java compilation failed") == true
+            )
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
     private fun verifyWithAndroidSdkTools(
         apkFile: File,
         expectedPackage: String,

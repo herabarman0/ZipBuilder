@@ -10,7 +10,6 @@ import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.Signature
-import java.util.Base64
 
 /**
  * Cryptographic APK Signer supporting:
@@ -46,16 +45,16 @@ object ApkSignerEngine {
         val sfEntriesSb = StringBuilder()
 
         for ((name, rawBytes) in entryDigests) {
-            val sha256B64 = Base64.getEncoder().encodeToString(sha256(rawBytes))
+            val sha256B64 = encodeBase64(sha256(rawBytes))
             val section = "Name: $name\r\nSHA-256-Digest: $sha256B64\r\n\r\n"
             manifestSb.append(section)
 
-            val sectionHashB64 = Base64.getEncoder().encodeToString(sha256(section.toByteArray(StandardCharsets.UTF_8)))
+            val sectionHashB64 = encodeBase64(sha256(section.toByteArray(StandardCharsets.UTF_8)))
             sfEntriesSb.append("Name: $name\r\nSHA-256-Digest: $sectionHashB64\r\n\r\n")
         }
 
         val manifestBytes = manifestSb.toString().toByteArray(StandardCharsets.UTF_8)
-        val manifestDigestB64 = Base64.getEncoder().encodeToString(sha256(manifestBytes))
+        val manifestDigestB64 = encodeBase64(sha256(manifestBytes))
 
         val sfHeader = StringBuilder()
         sfHeader.append("Signature-Version: 1.0\r\n")
@@ -304,4 +303,26 @@ object ApkSignerEngine {
 
     private fun sha256(bytes: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    private fun encodeBase64(input: ByteArray): String {
+        if (input.isEmpty()) return ""
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val sb = StringBuilder(((input.size + 2) / 3) * 4)
+        var i = 0
+        while (i < input.size) {
+            val b0 = input[i].toInt() and 0xFF
+            val hasB1 = i + 1 < input.size
+            val hasB2 = i + 2 < input.size
+            val b1 = if (hasB1) input[i + 1].toInt() and 0xFF else 0
+            val b2 = if (hasB2) input[i + 2].toInt() and 0xFF else 0
+
+            val triple = (b0 shl 16) or (b1 shl 8) or b2
+            sb.append(alphabet[(triple ushr 18) and 0x3F])
+            sb.append(alphabet[(triple ushr 12) and 0x3F])
+            sb.append(if (hasB1) alphabet[(triple ushr 6) and 0x3F] else '=')
+            sb.append(if (hasB2) alphabet[triple and 0x3F] else '=')
+            i += 3
+        }
+        return sb.toString()
+    }
 }

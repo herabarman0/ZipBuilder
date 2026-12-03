@@ -151,7 +151,15 @@ class ZipApkBuilder(
             var entry = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
-                    val rawPath = entry.name.replace("\\", "/").trimStart('/')
+                    val rawPath = entry.name.replace("\\", "/")
+                        .trimStart('/')
+                        .removePrefix("./")
+                        .replace(Regex("/+"), "/")
+                    if (rawPath.isBlank() || rawPath.contains("..")) {
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                        continue
+                    }
                     val bytes = zis.readBytes()
                     val lower = rawPath.lowercase()
 
@@ -190,7 +198,10 @@ class ZipApkBuilder(
             if (sourceEntries.isNotEmpty()) {
                 val hasActivityInSources = sourceEntries.values.any { bytes ->
                     val txt = String(bytes, Charsets.UTF_8)
-                    txt.contains("extends Activity") || txt.contains(": Activity")
+                    txt.contains("extends Activity") ||
+                        txt.contains("extends android.app.Activity") ||
+                        txt.contains(": Activity") ||
+                        txt.contains(": android.app.Activity")
                 }
 
                 if (hasActivityInSources) {
