@@ -8,7 +8,6 @@ import com.example.model.BuildResult
 import com.example.model.ZipEntryInfo
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -20,10 +19,12 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Core engine for inspecting ZIP archives and compiling/packaging/aligning/signing
- * them into Android APK files on-device.
+ * them into real, installable Android APK files on-device.
  */
 class ZipApkBuilder(
-    private val keystoreManager: KeystoreManager
+    private val keystoreManager: KeystoreManager,
+    private val workCacheDir: File,
+    private val assetLoader: (String) -> ByteArray?
 ) {
 
     fun inspectArchive(sourceFile: File, displayNameOverride: String? = null): ArchiveInspection {
@@ -126,6 +127,7 @@ class ZipApkBuilder(
         inspection: ArchiveInspection,
         options: BuildConfigOptions,
         outputDir: File,
+        customIconPng: ByteArray? = null,
         onProgress: (stage: String, detail: String) -> Unit
     ): BuildResult {
         val startMs = System.currentTimeMillis()
@@ -140,10 +142,10 @@ class ZipApkBuilder(
 
         onProgress("INSPECTING", "Reading ${inspection.entryCount} entries from ${inspection.displayName}")
 
-        // Collect normalized entries: Map<entryPath, ByteArray>
+        val isNativeApkBundle = inspection.hasBinaryManifest && inspection.hasDex
         val packagedEntries = linkedMapOf<String, ByteArray>()
-        var hasBinaryManifest = false
-        var hasDex = false
+        val sourceEntries = linkedMapOf<String, ByteArray>()
+        var textManifestXml: String? = null
 
         ZipInputStream(BufferedInputStream(FileInputStream(inspection.sourceFile))).use { zis ->
             var entry = zis.nextEntry
@@ -151,6 +153,16 @@ class ZipApkBuilder(
                 if (!entry.isDirectory) {
                     val rawPath = entry.name.replace("\\", "/").trimStart('/')
                     val bytes = zis.readBytes()
+                    val lower = rawPath.lowercase()
+
+                    if (lower.endsWith(".java") || lower.endsWith(".kt")) {
+                        sourceEntries[rawPath] = bytes
+                    }
+                    if ((lower == "androidmanifest.xml" || lower.endsWith("/androidmanifest.xml")) &&
+                        !AxmlEncoder.isBinaryAxml(bytes)
+                    ) {
+                        textManifestXml = String(bytes, Charsets.UTF_8)
+                    }
 
                     val isMetaInfSig = rawPath.startsWith("META-INF/", ignoreCase = true) &&
                         (rawPath.endsWith(".SF", true) ||
@@ -160,14 +172,8 @@ class ZipApkBuilder(
                             rawPath.equals("META-INF/MANIFEST.MF", ignoreCase = true))
 
                     if (!(options.stripExistingMetaInf && isMetaInfSig)) {
-                        val mappedPath = mapEntryPathForApk(rawPath, inspection.archiveType, bytes)
+                        val mappedPath = mapEntryPathForApk(rawPath, isNativeApkBundle, bytes)
                         if (mappedPath != null) {
-                            if (mappedPath == "AndroidManifest.xml" && AxmlEncoder.isBinaryAxml(bytes)) {
-                                hasBinaryManifest = true
-                            }
-                            if (mappedPath.endsWith(".dex")) {
-                                hasDex = true
-                            }
                             packagedEntries[mappedPath] = bytes
                         }
                     }
@@ -177,26 +183,83 @@ class ZipApkBuilder(
             }
         }
 
-        onProgress("PACKAGING", "Normalizing APK directory layout (${packagedEntries.size} entries)")
+        if (!isNativeApkBundle) {
+            var activityClassName = "com.zipbuilder.shell.MainActivity"
+            var compiledDexBytes: ByteArray? = null
 
-        if (!hasBinaryManifest) {
-            onProgress("PACKAGING", "Compiling binary AXML AndroidManifest.xml for ${options.packageName}")
-            val binaryManifest = AxmlEncoder.encodeManifest(
+            if (sourceEntries.isNotEmpty()) {
+                val hasActivityInSources = sourceEntries.values.any { bytes ->
+                    val txt = String(bytes, Charsets.UTF_8)
+                    txt.contains("extends Activity") || txt.contains(": Activity")
+                }
+
+                if (hasActivityInSources) {
+                    onProgress("PACKAGING", "Compiling ${sourceEntries.size} Java/Kotlin source file(s) to Dalvik DEX…")
+                    val stubsFile = ensureStubsJar()
+                    val compileWorkDir = File(workCacheDir, "dex_compile_work").apply {
+                        deleteRecursively()
+                        mkdirs()
+                    }
+                    try {
+                        val compileRes = JavaKotlinDexCompiler.compileSourcesToDex(
+                            sourceEntries = sourceEntries,
+                            manifestXmlText = textManifestXml,
+                            packageName = options.packageName,
+                            stubsJarFile = stubsFile,
+                            workDir = compileWorkDir
+                        )
+                        compileRes.compilerLogs.forEach { msg -> onProgress("PACKAGING", msg) }
+                        compiledDexBytes = compileRes.dexBytes
+                        activityClassName = compileRes.launcherActivityClassName
+                    } finally {
+                        compileWorkDir.deleteRecursively()
+                    }
+                } else {
+                    onProgress("PACKAGING", "No Android Activity subclass detected; using interactive Asset Shell DEX")
+                }
+            } else {
+                onProgress("PACKAGING", "Injecting Dalvik runtime shell (classes.dex) & launcher resources")
+            }
+
+            packagedEntries["classes.dex"] = compiledDexBytes ?: requireNotNull(assetLoader("shell_classes.dex")) {
+                "Missing shell_classes.dex runtime asset"
+            }
+
+            val iconPng = customIconPng ?: requireNotNull(assetLoader("shell_ic_app.png")) {
+                "Missing shell_ic_app.png icon asset"
+            }
+            packagedEntries["res/drawable/ic_app.png"] = iconPng
+
+            onProgress("PACKAGING", "Compiling binary resources.arsc for '${options.appLabel}'")
+            packagedEntries["resources.arsc"] = ResourcesArscEncoder.encode(
+                packageName = options.packageName,
+                appLabel = options.appLabel,
+                iconEntryPath = "res/drawable/ic_app.png"
+            )
+
+            onProgress("PACKAGING", "Compiling binary AXML AndroidManifest.xml (${options.packageName} -> $activityClassName)")
+            packagedEntries["AndroidManifest.xml"] = AxmlEncoder.encodeManifest(
                 packageName = options.packageName,
                 appLabel = options.appLabel,
                 versionName = options.versionName,
-                versionCode = options.versionCode
+                versionCode = options.versionCode,
+                activityClassName = activityClassName,
+                useResourceRefs = true
             )
-            // Preserve original text manifest inside assets if present
-            packagedEntries["AndroidManifest.xml"]?.let { existing ->
-                if (!AxmlEncoder.isBinaryAxml(existing)) {
-                    packagedEntries["assets/source_AndroidManifest.xml"] = existing
+        } else {
+            onProgress("PACKAGING", "Repackaging native APK bundle (${packagedEntries.size} entries)")
+            if (!packagedEntries.containsKey("resources.arsc")) {
+                val iconPng = customIconPng ?: assetLoader("shell_ic_app.png")
+                if (iconPng != null) {
+                    packagedEntries["res/drawable/ic_app.png"] = iconPng
                 }
+                packagedEntries["resources.arsc"] = ResourcesArscEncoder.encode(
+                    packageName = options.packageName,
+                    appLabel = options.appLabel
+                )
             }
-            packagedEntries["AndroidManifest.xml"] = binaryManifest
         }
 
-        // Order entries Android-style: AndroidManifest.xml first, then classes*.dex, resources.arsc, res/, lib/, assets/
         val sortedEntries = packagedEntries.entries.sortedWith(
             compareBy<Map.Entry<String, ByteArray>> {
                 when {
@@ -220,23 +283,21 @@ class ZipApkBuilder(
             ApkSignerEngine.createV1SignatureFiles(digestList, identity)
         } else null
 
-        // Write APK with 4-byte alignment tracking for STORED entries
         var alignedCount = 0
         val countingOut = CountingOutputStream(BufferedOutputStream(FileOutputStream(outputFile)))
         ZipOutputStream(countingOut).use { zos ->
             zos.setLevel(6)
 
             for ((path, data) in sortedEntries) {
-                val shouldStoreUncompressed = options.zipAlign && isUncompressedAssetOrLib(path)
+                val mustStoreUncompressed = path == "resources.arsc" ||
+                    (options.zipAlign && isUncompressedAssetOrLib(path))
                 val zipEntry = ZipEntry(path)
-                if (shouldStoreUncompressed) {
+                if (mustStoreUncompressed) {
                     zipEntry.method = ZipEntry.STORED
                     zipEntry.size = data.size.toLong()
                     zipEntry.compressedSize = data.size.toLong()
                     zipEntry.crc = CRC32().apply { update(data) }.value
 
-                    // Adjust extraLen using a valid 4-byte ZIP extra field header (0xD935 + len)
-                    // + paddingNeeded zero bytes so (dataStart % 4 == 0)
                     val nameBytesLen = path.toByteArray(Charsets.UTF_8).size
                     val baseOffset = countingOut.bytesWritten + 30L + nameBytesLen
                     val paddingNeeded = ((4 - (baseOffset % 4)) % 4).toInt()
@@ -266,7 +327,7 @@ class ZipApkBuilder(
             }
         }
 
-        if (options.zipAlign) {
+        if (alignedCount > 0) {
             onProgress("ALIGNING", "Aligned $alignedCount uncompressed resource/native entries on 4-byte boundaries")
         }
 
@@ -277,7 +338,7 @@ class ZipApkBuilder(
 
         val sha256 = sha256File(outputFile)
         val durationMs = System.currentTimeMillis() - startMs
-        onProgress("COMPLETED", "Built ${outputFile.name} (${outputFile.length()} bytes) in ${durationMs}ms")
+        onProgress("COMPLETED", "Built installable ${outputFile.name} (${outputFile.length()} bytes) in ${durationMs}ms")
 
         return BuildResult(
             apkFile = outputFile,
@@ -289,42 +350,42 @@ class ZipApkBuilder(
             v1Signed = options.signV1,
             v2Signed = options.signV2,
             alignedEntries = alignedCount,
-            containsDex = hasDex,
+            containsDex = true,
             durationMs = durationMs
         )
     }
 
+    private fun ensureStubsJar(): File {
+        workCacheDir.mkdirs()
+        val target = File(workCacheDir, "android_stubs_v36.jar")
+        if (!target.exists() || target.length() == 0L) {
+            val bytes = requireNotNull(assetLoader("android_stubs.jar")) {
+                "Missing android_stubs.jar asset"
+            }
+            target.writeBytes(bytes)
+        }
+        return target
+    }
+
     private fun mapEntryPathForApk(
         rawPath: String,
-        archiveType: ArchiveType,
+        isNativeApkBundle: Boolean,
         bytes: ByteArray
     ): String? {
         if (rawPath.isBlank()) return null
         val lower = rawPath.lowercase()
-        // If it's already an APK-formatted archive, preserve paths directly
-        if (archiveType == ArchiveType.ANDROID_APK_BUNDLE) {
+        if (isNativeApkBundle) {
             return rawPath
         }
-        // Standard Android APK roots stay at root
-        if (lower == "androidmanifest.xml" ||
-            lower == "resources.arsc" ||
-            lower.endsWith(".dex") && !lower.contains("/") ||
-            lower.startsWith("res/") ||
-            lower.startsWith("lib/") ||
-            lower.startsWith("assets/") ||
-            lower.startsWith("kotlin/") ||
-            lower.startsWith("meta-inf/")
-        ) {
+        if (lower.startsWith("assets/")) {
             return rawPath
         }
-        // Nested AndroidManifest.xml from project zip (e.g. app/src/main/AndroidManifest.xml)
-        if (lower.endsWith("/androidmanifest.xml")) {
-            return if (AxmlEncoder.isBinaryAxml(bytes)) "AndroidManifest.xml" else "assets/$rawPath"
-        }
-        // Nested src/main/assets/... or web files -> place cleanly under assets/
         val assetsIdx = lower.indexOf("/assets/")
         if (assetsIdx >= 0) {
             return "assets/" + rawPath.substring(assetsIdx + "/assets/".length)
+        }
+        if (lower == "androidmanifest.xml" && AxmlEncoder.isBinaryAxml(bytes)) {
+            return "assets/original_AndroidManifest.bin"
         }
         return "assets/$rawPath"
     }

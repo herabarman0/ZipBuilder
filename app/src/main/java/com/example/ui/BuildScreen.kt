@@ -93,6 +93,8 @@ fun BuildScreen(
     onChooseFromWorkspace: () -> Unit,
     onClearSelection: () -> Unit,
     onUpdateConfig: ((BuildConfigOptions) -> BuildConfigOptions) -> Unit,
+    onPickCustomIcon: () -> Unit,
+    onClearCustomIcon: () -> Unit,
     onStartBuild: () -> Unit,
     onExportApk: (File) -> Unit,
     onOpenInFiles: () -> Unit,
@@ -171,8 +173,11 @@ fun BuildScreen(
                     BuildConfigCard(
                         config = state.buildConfig,
                         keys = state.signingKeys,
+                        customIconName = state.customIconName,
                         enabled = !isBuilding,
-                        onUpdateConfig = onUpdateConfig
+                        onUpdateConfig = onUpdateConfig,
+                        onPickCustomIcon = onPickCustomIcon,
+                        onClearCustomIcon = onClearCustomIcon
                     )
                 }
             }
@@ -534,9 +539,16 @@ private fun ArchiveInspectionCard(
 
             if (!inspection.hasDex) {
                 Text(
-                    text = "Note: No precompiled classes.dex found inside this ZIP. ZipBuilder will compile a binary AndroidManifest.xml, package resources/assets, and sign the output APK cleanly.",
+                    text = when (inspection.archiveType) {
+                        ArchiveType.JAVA_ANDROID_PROJECT ->
+                            "Java / Kotlin Compiler mode: ZipBuilder will compile your .java / .kt sources into classes.dex (ECJ + DX), bundle resources.arsc & icon, and sign an installable APK."
+                        ArchiveType.WEB_APP_ARCHIVE ->
+                            "WebApp mode: ZipBuilder will package your HTML/CSS/JS assets with a Dalvik WebView launcher (classes.dex), binary resources.arsc, and icon into an installable APK."
+                        else ->
+                            "App Shell mode: ZipBuilder will package your ZIP contents with a Dalvik launcher (classes.dex), binary resources.arsc, and icon into an installable APK."
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -562,8 +574,11 @@ private fun StatChip(label: String) {
 private fun BuildConfigCard(
     config: BuildConfigOptions,
     keys: List<SigningKeyInfo>,
+    customIconName: String?,
     enabled: Boolean,
-    onUpdateConfig: ((BuildConfigOptions) -> BuildConfigOptions) -> Unit
+    onUpdateConfig: ((BuildConfigOptions) -> BuildConfigOptions) -> Unit,
+    onPickCustomIcon: () -> Unit,
+    onClearCustomIcon: () -> Unit
 ) {
     var keyMenuExpanded by remember { mutableStateOf(false) }
 
@@ -619,6 +634,41 @@ private fun BuildConfigCard(
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            // Custom App Icon Picker
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = enabled) { onPickCustomIcon() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Android,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("APK Launcher Icon", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = customIconName ?: "Default ZipBuilder Icon (Tap to customize)",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (customIconName != null) {
+                        IconButton(onClick = onClearCustomIcon, enabled = enabled) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Reset icon")
+                        }
+                    }
+                }
             }
 
             // Signing Key Selector

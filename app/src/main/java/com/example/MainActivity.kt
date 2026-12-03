@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -125,6 +126,16 @@ private fun ZipBuilderRoot(
     }
 
     // SAF CreateDocument for exporting built APK or any workspace file
+    val exportApkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { uri ->
+        val src = pendingExportFile
+        if (uri != null && src != null) {
+            vm.exportFileToUri(src, uri)
+        }
+        pendingExportFile = null
+    }
+
     val exportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
@@ -133,6 +144,15 @@ private fun ZipBuilderRoot(
             vm.exportFileToUri(src, uri)
         }
         pendingExportFile = null
+    }
+
+    // Zero-permission Photo Picker for custom APK launcher icon
+    val pickIconLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            vm.setCustomAppIcon(uri)
+        }
     }
 
     val navItems = listOf(
@@ -255,10 +275,14 @@ private fun ZipBuilderRoot(
                                 },
                                 onClearSelection = vm::clearBuildSelection,
                                 onUpdateConfig = vm::updateBuildConfig,
+                                onPickCustomIcon = {
+                                    pickIconLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                onClearCustomIcon = vm::clearCustomAppIcon,
                                 onStartBuild = vm::startBuild,
                                 onExportApk = { apkFile ->
                                     pendingExportFile = apkFile
-                                    exportFileLauncher.launch(apkFile.name)
+                                    exportApkLauncher.launch(apkFile.name)
                                 },
                                 onOpenInFiles = vm::openBuildsFolderInFiles
                             )

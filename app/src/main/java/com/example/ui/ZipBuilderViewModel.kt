@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +61,8 @@ data class ZipBuilderUiState(
     val buildLogs: List<BuildLogLine> = emptyList(),
     val buildResult: BuildResult? = null,
     val buildError: String? = null,
+    val customIconPng: ByteArray? = null,
+    val customIconName: String? = null,
     // File manager tab state
     val currentDirectory: File? = null,
     val breadcrumbs: List<File> = emptyList(),
@@ -80,7 +84,9 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
 
     val workspaceRepo = WorkspaceRepository(application)
     private val keystoreManager = KeystoreManager(application)
-    private val apkBuilder = ZipApkBuilder(keystoreManager)
+    private val apkBuilder = ZipApkBuilder(keystoreManager, application.cacheDir) { assetName ->
+        application.assets.open(assetName).use { it.readBytes() }
+    }
 
     private val _uiState = MutableStateFlow(ZipBuilderUiState())
     val uiState: StateFlow<ZipBuilderUiState> = _uiState.asStateFlow()
@@ -188,6 +194,39 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun setCustomAppIcon(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val pngBytes = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        val raw = BitmapFactory.decodeStream(input) ?: return@use null
+                        val scaled = Bitmap.createScaledBitmap(raw, 192, 192, true)
+                        val out = java.io.ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        if (scaled != raw) scaled.recycle()
+                        raw.recycle()
+                        out.toByteArray()
+                    }
+                }
+                if (pngBytes != null) {
+                    _uiState.update {
+                        it.copy(
+                            customIconPng = pngBytes,
+                            customIconName = "Custom PNG (${pngBytes.size / 1024} KB)",
+                            statusMessage = "Custom APK icon selected"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(statusMessage = "Could not load icon: ${e.message}") }
+            }
+        }
+    }
+
+    fun clearCustomAppIcon() {
+        _uiState.update { it.copy(customIconPng = null, customIconName = null) }
+    }
+
     fun clearBuildSelection() {
         _uiState.update {
             it.copy(
@@ -207,6 +246,7 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
     fun startBuild() {
         val inspection = _uiState.value.selectedInspection ?: return
         val config = _uiState.value.buildConfig
+        val customIcon = _uiState.value.customIconPng
         if (_uiState.value.buildStage in listOf(BuildStage.INSPECTING, BuildStage.PACKAGING, BuildStage.ALIGNING, BuildStage.SIGNING)) {
             return
         }
@@ -225,7 +265,8 @@ class ZipBuilderViewModel(application: Application) : AndroidViewModel(applicati
                     apkBuilder.buildApk(
                         inspection = inspection,
                         options = config,
-                        outputDir = workspaceRepo.buildsDir
+                        outputDir = workspaceRepo.buildsDir,
+                        customIconPng = customIcon
                     ) { stageName, detail ->
                         val stage = when (stageName) {
                             "INSPECTING" -> BuildStage.INSPECTING

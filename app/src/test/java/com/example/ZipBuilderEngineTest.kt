@@ -6,23 +6,36 @@ import com.example.engine.AxmlEncoder
 import com.example.engine.ZipApkBuilder
 import com.example.model.ArchiveType
 import com.example.model.BuildConfigOptions
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ZipBuilderEngineTest {
 
+    private fun loadAsset(name: String): ByteArray? {
+        val candidates = listOf(
+            File("app/src/main/assets/$name"),
+            File("src/main/assets/$name")
+        )
+        return candidates.firstOrNull { it.exists() }?.readBytes()
+    }
+
     @Test
-    fun `build signed aligned apk from sample zip with v1 and v2 signatures`() {
-        val tempRoot = Files.createTempDirectory("zipbuilder_test_").toFile()
+    fun `compile java project zip into real signed aligned installable apk`() {
+        val tempRoot = Files.createTempDirectory("zipbuilder_java_test_").toFile()
         try {
             val repo = WorkspaceRepository(File(tempRoot, "workspace"))
             val keystoreManager = KeystoreManager(File(tempRoot, "keystores"))
-            val builder = ZipApkBuilder(keystoreManager)
+            val builder = ZipApkBuilder(keystoreManager, File(tempRoot, "cache"), ::loadAsset)
 
             val sampleZip = repo.createStarterSampleZip()
             assertTrue(sampleZip.exists())
@@ -36,7 +49,7 @@ class ZipBuilderEngineTest {
             val result = builder.buildApk(
                 inspection = inspection,
                 options = BuildConfigOptions(
-                    outputFileName = "test_output.apk",
+                    outputFileName = "java_app.apk",
                     packageName = "com.herabarman.starterapp",
                     appLabel = "StarterApp",
                     zipAlign = true,
@@ -47,27 +60,87 @@ class ZipBuilderEngineTest {
             ) { _, detail -> logs.add(detail) }
 
             assertTrue(result.apkFile.exists())
-            assertTrue(result.sizeBytes > 0L)
-            assertTrue(result.v1Signed)
-            assertTrue(result.v2Signed)
-            assertTrue(logs.isNotEmpty())
+            assertTrue(result.containsDex)
+            assertTrue(logs.any { it.contains("Generated classes.dex") })
 
-            ZipFile(result.apkFile).use { apkZip ->
-                val manifestEntry = apkZip.getEntry("AndroidManifest.xml")
-                assertTrue(manifestEntry != null)
-                val manifestBytes = apkZip.getInputStream(manifestEntry).readBytes()
-                assertTrue(AxmlEncoder.isBinaryAxml(manifestBytes))
+            verifyWithAndroidSdkTools(
+                apkFile = result.apkFile,
+                expectedPackage = "com.herabarman.starterapp",
+                expectedLaunchActivity = "com.herabarman.starterapp.MainActivity"
+            )
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 
-                assertTrue(apkZip.getEntry("META-INF/MANIFEST.MF") != null)
-                assertTrue(apkZip.getEntry("META-INF/CERT.SF") != null)
-                assertTrue(apkZip.getEntry("META-INF/CERT.RSA") != null)
+    @Test
+    fun `compile kotlin project zip via transpiler + ecj + dx into real installable apk`() {
+        val tempRoot = Files.createTempDirectory("zipbuilder_kt_test_").toFile()
+        try {
+            val repo = WorkspaceRepository(File(tempRoot, "workspace"))
+            val keystoreManager = KeystoreManager(File(tempRoot, "keystores"))
+            val builder = ZipApkBuilder(keystoreManager, File(tempRoot, "cache"), ::loadAsset)
+
+            val ktZip = File(repo.importsDir, "KotlinDemo.zip")
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(ktZip))).use { zos ->
+                val manifest = """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                        package="com.herabarman.ktdemo"
+                        android:versionCode="1"
+                        android:versionName="1.0.0">
+                        <application android:label="KotlinDemo">
+                            <activity android:name=".MainActivity" android:exported="true" />
+                        </application>
+                    </manifest>
+                """.trimIndent()
+                val ktMain = """
+                    package com.herabarman.ktdemo
+
+                    import android.app.Activity
+                    import android.os.Bundle
+                    import android.widget.TextView
+
+                    class MainActivity : Activity() {
+                        override fun onCreate(savedInstanceState: Bundle?) {
+                            super.onCreate(savedInstanceState)
+                            val tv = TextView(this)
+                            val title = "KotlinDemo"
+                            tv.setText("Hello " + title)
+                            setContentView(tv)
+                        }
+                    }
+                """.trimIndent()
+                zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
+                zos.write(manifest.toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("src/com/herabarman/ktdemo/MainActivity.kt"))
+                zos.write(ktMain.toByteArray())
+                zos.closeEntry()
             }
 
-            val allBytes = RandomAccessFile(result.apkFile, "r").use { raf ->
-                ByteArray(raf.length().toInt()).also { raf.readFully(it) }
-            }
-            val contentStr = String(allBytes, Charsets.ISO_8859_1)
-            assertTrue("APK Signing Block v2 magic missing", contentStr.contains("APK Sig Block 42"))
+            val inspection = builder.inspectArchive(ktZip)
+            assertEquals(ArchiveType.JAVA_ANDROID_PROJECT, inspection.archiveType)
+
+            val result = builder.buildApk(
+                inspection = inspection,
+                options = BuildConfigOptions(
+                    outputFileName = "kotlin_app.apk",
+                    packageName = "com.herabarman.ktdemo",
+                    appLabel = "KotlinDemo",
+                    zipAlign = true,
+                    signV1 = true,
+                    signV2 = true
+                ),
+                outputDir = repo.buildsDir
+            ) { _, _ -> }
+
+            assertTrue(result.apkFile.exists())
+            verifyWithAndroidSdkTools(
+                apkFile = result.apkFile,
+                expectedPackage = "com.herabarman.ktdemo",
+                expectedLaunchActivity = "com.herabarman.ktdemo.MainActivity"
+            )
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -91,6 +164,72 @@ class ZipBuilderEngineTest {
             assertTrue(rezipped.exists() && rezipped.name == "RebuiltArchive.zip")
         } finally {
             tempRoot.deleteRecursively()
+        }
+    }
+
+    private fun verifyWithAndroidSdkTools(
+        apkFile: File,
+        expectedPackage: String,
+        expectedLaunchActivity: String
+    ) {
+        ZipFile(apkFile).use { apkZip ->
+            val manifestEntry = apkZip.getEntry("AndroidManifest.xml")
+            assertNotNull(manifestEntry)
+            assertTrue(AxmlEncoder.isBinaryAxml(apkZip.getInputStream(manifestEntry).readBytes()))
+
+            val dexEntry = apkZip.getEntry("classes.dex")
+            assertNotNull("classes.dex missing", dexEntry)
+            assertTrue(dexEntry.size > 500)
+
+            val arscEntry = apkZip.getEntry("resources.arsc")
+            assertNotNull("resources.arsc missing", arscEntry)
+            assertEquals(ZipEntry.STORED, arscEntry.method)
+
+            assertNotNull(apkZip.getEntry("res/drawable/ic_app.png"))
+            assertNotNull(apkZip.getEntry("META-INF/MANIFEST.MF"))
+            assertNotNull(apkZip.getEntry("META-INF/CERT.SF"))
+            assertNotNull(apkZip.getEntry("META-INF/CERT.RSA"))
+        }
+
+        val allBytes = RandomAccessFile(apkFile, "r").use { raf ->
+            ByteArray(raf.length().toInt()).also { raf.readFully(it) }
+        }
+        assertTrue(String(allBytes, Charsets.ISO_8859_1).contains("APK Sig Block 42"))
+
+        val sdkRoot = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME") ?: return
+        val buildToolsDir = File(sdkRoot, "build-tools")
+            .listFiles()
+            ?.filter { it.isDirectory }
+            ?.maxByOrNull { it.name } ?: return
+
+        val aapt2 = File(buildToolsDir, "aapt2")
+        if (aapt2.exists()) {
+            val proc = ProcessBuilder(aapt2.absolutePath, "dump", "badging", apkFile.absolutePath)
+                .redirectErrorStream(true).start()
+            val output = proc.inputStream.bufferedReader().readText()
+            assertEquals("aapt2 dump badging failed: $output", 0, proc.waitFor())
+            assertTrue("Missing package: $output", output.contains("package: name='$expectedPackage'"))
+            assertTrue("Missing activity $expectedLaunchActivity: $output", output.contains("launchable-activity: name='$expectedLaunchActivity'"))
+        }
+
+        val zipalign = File(buildToolsDir, "zipalign")
+        if (zipalign.exists()) {
+            val proc = ProcessBuilder(zipalign.absolutePath, "-c", "4", apkFile.absolutePath)
+                .redirectErrorStream(true).start()
+            val output = proc.inputStream.bufferedReader().readText()
+            assertEquals("zipalign -c 4 failed: $output", 0, proc.waitFor())
+        }
+
+        val apksigner = File(buildToolsDir, "apksigner")
+        if (apksigner.exists()) {
+            val proc = ProcessBuilder(
+                apksigner.absolutePath, "verify", "--verbose", "--min-sdk-version", "23",
+                apkFile.absolutePath
+            ).redirectErrorStream(true).start()
+            val output = proc.inputStream.bufferedReader().readText()
+            assertEquals("apksigner verify failed: $output", 0, proc.waitFor())
+            assertTrue(output.contains("Verified using v1 scheme (JAR signing): true"))
+            assertTrue(output.contains("Verified using v2 scheme (APK Signature Scheme v2): true"))
         }
     }
 }

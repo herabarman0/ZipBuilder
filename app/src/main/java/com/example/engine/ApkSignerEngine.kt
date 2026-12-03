@@ -25,7 +25,7 @@ object ApkSignerEngine {
     private const val OID_RSA_ENCRYPTION = "1.2.840.113549.1.1.1"
 
     private const val APK_SIG_BLOCK_V2_ID = 0x7109871a
-    private const val SIG_RSA_PKCS1_V1_5_WITH_SHA256 = 0x0104
+    private const val SIG_RSA_PKCS1_V1_5_WITH_SHA256 = 0x0103
     private val APK_SIG_BLOCK_MAGIC = "APK Sig Block 42".toByteArray(StandardCharsets.US_ASCII)
     private const val CHUNK_SIZE = 1024 * 1024 // 1 MB
 
